@@ -95,13 +95,13 @@ func (p *V2Plugin) Health() error {
 	if !recent {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		encResult, err := p.Encrypt(ctx, &pb.EncryptRequest{Plaintext: []byte("foo")})
+		encResult, err := p.encrypt(ctx, &pb.EncryptRequest{Plaintext: []byte("foo")}, healthCheckKMSOptions)
 		p.healthCheck.RecordErr(err)
 		if err != nil {
 			zap.L().Warn("health check failed at encryption", zap.Error(err))
 			return err
 		}
-		_, err = p.Decrypt(ctx, &pb.DecryptRequest{Ciphertext: encResult.Ciphertext})
+		_, err = p.decrypt(ctx, &pb.DecryptRequest{Ciphertext: encResult.Ciphertext}, healthCheckKMSOptions)
 		p.healthCheck.RecordErr(err)
 		if err != nil {
 			zap.L().Warn("health check failed at decryption", zap.Error(err))
@@ -152,6 +152,11 @@ func (p *V2Plugin) Status(ctx context.Context, request *pb.StatusRequest) (*pb.S
 
 // Encrypt executes the encryption operation using AWS KMS
 func (p *V2Plugin) Encrypt(ctx context.Context, request *pb.EncryptRequest) (*pb.EncryptResponse, error) {
+	return p.encrypt(ctx, request)
+}
+
+// encrypt calls KMS Encrypt. optFns override the KMS client options for this call only.
+func (p *V2Plugin) encrypt(ctx context.Context, request *pb.EncryptRequest, optFns ...func(*kms.Options)) (*pb.EncryptResponse, error) {
 	zap.L().Debug("starting encrypt operation")
 
 	startTime := time.Now()
@@ -164,7 +169,7 @@ func (p *V2Plugin) Encrypt(ctx context.Context, request *pb.EncryptRequest) (*pb
 		input.EncryptionContext = p.encryptionCtx
 	}
 
-	result, err := p.svc.Encrypt(ctx, input)
+	result, err := p.svc.Encrypt(ctx, input, optFns...)
 	if err != nil {
 		select {
 		case p.healthCheck.healthCheckErrc <- err:
@@ -189,6 +194,11 @@ func (p *V2Plugin) Encrypt(ctx context.Context, request *pb.EncryptRequest) (*pb
 
 // Decrypt executes the decrypt operation using AWS KMS
 func (p *V2Plugin) Decrypt(ctx context.Context, request *pb.DecryptRequest) (*pb.DecryptResponse, error) {
+	return p.decrypt(ctx, request)
+}
+
+// decrypt calls KMS Decrypt. optFns override the KMS client options for this call only.
+func (p *V2Plugin) decrypt(ctx context.Context, request *pb.DecryptRequest, optFns ...func(*kms.Options)) (*pb.DecryptResponse, error) {
 	zap.L().Debug("starting decrypt operation")
 
 	startTime := time.Now()
@@ -212,7 +222,7 @@ func (p *V2Plugin) Decrypt(ctx context.Context, request *pb.DecryptRequest) (*pb
 		input.EncryptionContext = p.encryptionCtx
 	}
 
-	result, err := p.svc.Decrypt(ctx, input)
+	result, err := p.svc.Decrypt(ctx, input, optFns...)
 	if err != nil {
 		errorType := kmsplugin.ParseError(err).String()
 		if errorType != kmsplugin.KMSErrorTypeCorruption.String() {
