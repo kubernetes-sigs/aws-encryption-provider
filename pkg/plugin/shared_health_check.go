@@ -4,6 +4,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws/retry"
+	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"go.uber.org/zap"
 	"sigs.k8s.io/aws-encryption-provider/pkg/kmsplugin"
 )
@@ -98,4 +100,20 @@ func (p *SharedHealthCheck) isKeyRevoked() bool {
 	return !p.revokedSince.IsZero() &&
 		kmsplugin.IsKeyRevoked(p.lastErr) &&
 		time.Since(p.revokedSince) >= p.keyRevokedAfter
+}
+
+// healthCheckMaxAttempts and healthCheckMaxBackoff bound SDK retries for health-check
+// KMS calls, so all attempts finish within the 5s health-check deadline.
+const (
+	healthCheckMaxAttempts = 3
+	healthCheckMaxBackoff  = 500 * time.Millisecond
+)
+
+// healthCheckKMSOptions applies to health-check KMS calls only; apiserver
+// Encrypt/Decrypt requests keep the client's default retry behaviour.
+func healthCheckKMSOptions(o *kms.Options) {
+	o.Retryer = retry.AddWithMaxAttempts(
+		retry.AddWithMaxBackoffDelay(o.Retryer, healthCheckMaxBackoff),
+		healthCheckMaxAttempts,
+	)
 }

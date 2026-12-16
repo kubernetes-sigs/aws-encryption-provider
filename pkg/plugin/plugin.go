@@ -94,7 +94,7 @@ func (p *V1Plugin) Health() error {
 	if !recent {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, err = p.Encrypt(ctx, &pb.EncryptRequest{Plain: []byte("foo")})
+		_, err = p.encrypt(ctx, &pb.EncryptRequest{Plain: []byte("foo")}, healthCheckKMSOptions)
 		p.healthCheck.RecordErr(err)
 		if err != nil {
 			zap.L().Warn("health check failed", zap.Error(err))
@@ -138,6 +138,11 @@ func (p *V1Plugin) Version(ctx context.Context, request *pb.VersionRequest) (*pb
 //
 
 func (p *V1Plugin) Encrypt(ctx context.Context, request *pb.EncryptRequest) (*pb.EncryptResponse, error) {
+	return p.encrypt(ctx, request)
+}
+
+// encrypt calls KMS Encrypt. optFns override the KMS client options for this call only.
+func (p *V1Plugin) encrypt(ctx context.Context, request *pb.EncryptRequest, optFns ...func(*kms.Options)) (*pb.EncryptResponse, error) {
 	zap.L().Debug("starting encrypt operation")
 
 	startTime := time.Now()
@@ -150,7 +155,7 @@ func (p *V1Plugin) Encrypt(ctx context.Context, request *pb.EncryptRequest) (*pb
 		input.EncryptionContext = p.encryptionCtx
 	}
 
-	result, err := p.svc.Encrypt(ctx, input)
+	result, err := p.svc.Encrypt(ctx, input, optFns...)
 	if err != nil {
 		select {
 		case p.healthCheck.healthCheckErrc <- err:
